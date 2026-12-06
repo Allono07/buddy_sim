@@ -163,6 +163,11 @@ export const initialState = {
       id: "REQ-101",
       category: "MISSED_COLLECTION",
       status: "open",
+      severity: "medium",
+      photoDataUrl: null,
+      duplicateOf: null,
+      latitude: HOME[0],
+      longitude: HOME[1],
       description: "Dry waste bin was missed during the morning round.",
       street: "Green Street",
       locality: "MG Road",
@@ -344,8 +349,13 @@ export function reducer(s, a) {
       if (pending.kind === "create_service_request") {
         const nextReq = {
           id: `REQ-${102 + s.serviceRequests.length}`,
-          category: "MISSED_COLLECTION",
+          category: pending.payload.category || "MISSED_COLLECTION",
           status: "open",
+          severity: pending.payload.severity || null,
+          photoDataUrl: pending.payload.photoDataUrl || null,
+          duplicateOf: pending.payload.duplicateOf || null,
+          latitude: pending.payload.latitude ?? s.home[0],
+          longitude: pending.payload.longitude ?? s.home[1],
           description: pending.payload.description,
           street: pending.payload.street || s.homeAddress,
           locality: pending.payload.locality || s.assignedZoneLabel,
@@ -370,12 +380,31 @@ export function reducer(s, a) {
             pendingVoiceAction: null,
             riderStreets: s.riderStreets.map((st) =>
               st.id === pending.payload.streetId
-                ? { ...st, collected: true }
+                ? { ...st, collected: true, issue: false, issueReason: "" }
                 : st,
             ),
           },
           `Rider confirmed street collection: ${pending.payload.streetName}.`,
           "success",
+        );
+      }
+      if (pending.kind === "report_route_issue") {
+        const reason = pending.payload.reason || "Route blocked";
+        return log(
+          {
+            ...s,
+            pendingVoiceAction: null,
+            notice: true,
+            notifications: s.notifications + 1,
+            routeIssueNotice: `Collection skipped on ${pending.payload.streetName}: ${reason}`,
+            riderStreets: s.riderStreets.map((st) =>
+              st.id === pending.payload.streetId
+                ? { ...st, collected: false, issue: true, issueReason: reason }
+                : st,
+            ),
+          },
+          `Rider logged route issue on ${pending.payload.streetName}: ${reason} (residents notified).`,
+          "warn",
         );
       }
       if (pending.kind === "update_service_request") {
@@ -421,7 +450,11 @@ export function reducer(s, a) {
     case "voice":
       return voice(s);
     case "close":
-      return { ...s, [a.key]: false };
+      return {
+        ...s,
+        [a.key]: false,
+        ...(a.key === "notice" ? { routeIssueNotice: "" } : {}),
+      };
     case "setting":
       return log({ ...s, [a.key]: a.value }, `${a.key} changed to ${a.value}.`);
     case "clear":

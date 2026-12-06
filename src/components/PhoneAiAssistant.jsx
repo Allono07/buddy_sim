@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Mic, MicOff, Send, Volume2, CheckCircle2, XCircle } from "lucide-react";
+import { Mic, MicOff, Send, Volume2, CheckCircle2, XCircle, Camera, Clock } from "lucide-react";
 import OpsMap from "./OpsMap";
 import {
   sendSimGeminiChat,
+  triageSimPhoto,
   SimGeminiLiveClient,
 } from "../simulation/geminiClient";
 
@@ -20,6 +21,10 @@ export default function PhoneAiAssistant({ sim, role = "resident" }) {
   );
   const [sending, setSending] = useState(false);
   const [showMap, setShowMap] = useState(false);
+  const [etaSummary, setEtaSummary] = useState(null);
+  const [photoTriage, setPhotoTriage] = useState(null);
+  const [triagingPhoto, setTriagingPhoto] = useState(false);
+  const photoInputRef = useRef(null);
   const [messages, setMessages] = useState(() => [
     {
       speaker: "TrashBuddy",
@@ -50,6 +55,8 @@ export default function PhoneAiAssistant({ sim, role = "resident" }) {
       },
     ]);
     setShowMap(false);
+    setEtaSummary(null);
+    setPhotoTriage(null);
   }, [role]);
 
   useEffect(() => {
@@ -88,8 +95,11 @@ export default function PhoneAiAssistant({ sim, role = "resident" }) {
           return [...prev.slice(-6), { speaker, text, streaming: true }];
         });
       },
-      onTool: (name) => {
+      onTool: (name, result) => {
         if (name === "getVehicleStatus") setShowMap(true);
+        if (name === "getPredictedArrival" && result?.summary) {
+          setEtaSummary(result);
+        }
       },
     });
     liveRef.current = client;
@@ -124,6 +134,10 @@ export default function PhoneAiAssistant({ sim, role = "resident" }) {
         (c) => c.name === "getVehicleStatus",
       );
       if (calledMap) setShowMap(true);
+      const etaCall = (data.toolCalls || []).find(
+        (c) => c.name === "getPredictedArrival" && c.result?.summary,
+      );
+      if (etaCall) setEtaSummary(etaCall.result);
       const toolsUsed = (data.toolCalls || []).map((c) => c.name).join(", ");
       setMessages((prev) => [
         ...prev.slice(-6),
@@ -142,16 +156,80 @@ export default function PhoneAiAssistant({ sim, role = "resident" }) {
     }
   }
 
+  async function handlePhotoUpload(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || triagingPhoto) return;
+    setTriagingPhoto(true);
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Could not read photo."));
+        reader.readAsDataURL(file);
+      });
+      const img = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error("Unsupported image."));
+        image.src = String(dataUrl);
+      });
+      const scale = Math.min(1, 960 / Math.max(img.width || 1, img.height || 1));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      const jpegUrl = canvas.toDataURL("image/jpeg", 0.8);
+      const res = await triageSimPhoto({
+        imageBase64: jpegUrl.split(",")[1] || "",
+        mimeType: "image/jpeg",
+        simState: stateRef.current,
+      });
+      setPhotoTriage({
+        previewUrl: jpegUrl,
+        triage: res.triage,
+        duplicates: res.duplicates || [],
+      });
+      if (res.confirmationAction) {
+        d({
+          type: "prepare_voice_action",
+          action: {
+            ...res.confirmationAction,
+            payload: {
+              ...res.confirmationAction.payload,
+              photoDataUrl: jpegUrl,
+            },
+          },
+        });
+      }
+      setMessages((prev) => [
+        ...prev.slice(-6),
+        {
+          speaker: "TrashBuddy",
+          tool: "triagePhoto",
+          text: `Analyzed photo (${res.triage?.severity || "medium"} severity): ${res.triage?.summary || "Issue ready to confirm."}`,
+        },
+      ]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev.slice(-6),
+        { speaker: "System", text: err.message || "Photo triage failed." },
+      ]);
+    } finally {
+      setTriagingPhoto(false);
+    }
+  }
+
   const quickPrompts =
     role === "rider"
       ? [
+          "Which requests are nearest?",
+          "Skip Church Street due to roadblock",
           "What streets are assigned to me?",
-          "Check pending requests",
-          "Mark the open request as resolved",
         ]
       : [
-          "Where is my rider?",
-          "Report missed pickup on my street",
+          "Where is my rider & arrival ETA?",
+          "Report overflowing bin on my street",
           "Show my reports",
         ];
 
@@ -179,7 +257,54 @@ export default function PhoneAiAssistant({ sim, role = "resident" }) {
             {label}
           </button>
         ))}
+        {role === "resident" && (
+          <>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={handlePhotoUpload}
+            />
+            <button
+              type="button"
+              className="ai-chip"
+              disabled={triagingPhoto}
+              onClick={() => photoInputRef.current?.click()}
+            >
+              <Camera size={12} style={{ verticalAlign: -2, marginRight: 4 }} />
+              {triagingPhoto ? "Analyzing…" : "Snap/Upload Photo"}
+            </button>
+          </>
+        )}
       </div>
+
+      {etaSummary && (
+        <div className="ai-confirm-card" role="status">
+          <strong>
+            <Clock size={12} style={{ verticalAlign: -2, marginRight: 4 }} />
+            Predicted Arrival ({etaSummary.historicalWindow?.label || "ETA"})
+          </strong>
+          <p>{etaSummary.summary}</p>
+        </div>
+      )}
+
+      {photoTriage && (
+        <div className="sim-photo-preview">
+          <div className="phone-list-top">
+            <strong>Gemini Vision Triage</strong>
+            <span className="sim-chip warn">
+              Severity: {photoTriage.triage?.severity || "medium"}
+            </span>
+          </div>
+          <img src={photoTriage.previewUrl} alt="Triaged issue preview" />
+          {photoTriage.duplicates.length > 0 && (
+            <small className="sim-dup-warn">
+              Duplicate found {photoTriage.duplicates[0].distanceMeters} m away ({photoTriage.duplicates[0].id}) — will link on submit.
+            </small>
+          )}
+        </div>
+      )}
 
       {showMap && (
         <div className="ai-inline-map">

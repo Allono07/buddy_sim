@@ -163,4 +163,34 @@ test("AI assistant flows support map query, report confirmation, rider resolutio
   );
   assert.equal(adminRes.totalUsers, 48);
   assert.equal(adminRes.serviceRequests.byStatus.resolved, 1);
+
+  // Predicted arrival ETA + distance-sorted rider pending requests + route issue skip
+  const etaRes = executeSimLiveToolCall("resident", "getPredictedArrival", {}, () => s, dispatch);
+  assert.equal(etaRes.assigned, true);
+  assert.ok(etaRes.estimatedMinutes >= 1);
+  assert.equal(etaRes.historicalWindow.label, "8:15 AM – 8:35 AM");
+
+  const reqWithDup = {
+    ...s,
+    serviceRequests: [
+      { id: "REQ-FAR", assignedRiderId: "rider-central-01", status: "open", latitude: 12.99, longitude: 77.62 },
+      { id: "REQ-NEAR", assignedRiderId: "rider-central-01", status: "open", latitude: s.truck[0] + 0.0001, longitude: s.truck[1] },
+    ],
+  };
+  const pendingSorted = executeSimLiveToolCall("rider", "getPendingRequests", {}, () => reqWithDup, dispatch);
+  assert.equal(pendingSorted.requests[0].id, "REQ-NEAR");
+
+  const skipPrep = executeSimLiveToolCall(
+    "rider",
+    "prepareRouteIssue",
+    { streetId: "st-2", reason: "Road blocked for metro work" },
+    () => s,
+    dispatch,
+  );
+  assert.equal(skipPrep.requiresConfirmation, true);
+  executeSimLiveToolCall("rider", "confirmPreparedAction", {}, () => s, dispatch);
+  const skippedStreet = s.riderStreets.find((st) => st.id === "st-2");
+  assert.equal(skippedStreet.issue, true);
+  assert.equal(skippedStreet.issueReason, "Road blocked for metro work");
+  assert.match(s.routeIssueNotice, /Church Street/);
 });

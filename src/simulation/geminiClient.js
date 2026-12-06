@@ -72,6 +72,32 @@ export async function sendSimGeminiChat({
   return body.data;
 }
 
+export async function triageSimPhoto({
+  imageBase64,
+  mimeType = "image/jpeg",
+  notes = "",
+  simState,
+  backendUrl = getSimBackendUrl(),
+}) {
+  const response = await fetch(`${backendUrl}/api/public/sim-ai/triage-photo`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      imageBase64,
+      mimeType,
+      notes,
+      simState: snapshotSimState(simState),
+    }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(
+      body.message || `Gemini photo triage failed (${response.status})`,
+    );
+  }
+  return body.data;
+}
+
 /**
  * Executes a Gemini Live tool call against live simulation state and dispatches
  * matching Redux/reducer actions so voice updates sync with the UI.
@@ -98,6 +124,28 @@ export function executeSimLiveToolCall(role, name, args = {}, getState, dispatch
       distanceMeters: s.online ? d : null,
       resident: { latitude: s.home[0], longitude: s.home[1], street: s.homeAddress },
       location: s.online ? { latitude: s.truck[0], longitude: s.truck[1] } : null,
+    };
+  }
+
+  if (role === "resident" && name === "getPredictedArrival") {
+    const d = Math.round(distance(s.truck, s.home));
+    const speedKmh = s.online ? 16 : null;
+    const estimatedMinutes = s.online
+      ? (s.arrived || d <= 40 ? 1 : Math.max(1, Math.round(d / (16 / 3.6) / 60)))
+      : null;
+    const vehicle = s.assignedVehicleNumber || "Assigned vehicle";
+    return {
+      assigned: Boolean(s.assignedRiderId),
+      online: s.online,
+      distanceMeters: s.online ? d : null,
+      speedKmh,
+      estimatedMinutes,
+      historicalWindow: { sampleCount: 12, scope: "street", label: "8:15 AM – 8:35 AM" },
+      summary: !s.assignedRiderId
+        ? "Outside active coverage zones."
+        : s.online
+          ? `${vehicle} is ${d} m away (~${estimatedMinutes} min at ~16 km/h). Typical window: 8:15 AM – 8:35 AM.`
+          : `${vehicle} is offline. Typical window: 8:15 AM – 8:35 AM.`,
     };
   }
 
@@ -130,12 +178,40 @@ export function executeSimLiveToolCall(role, name, args = {}, getState, dispatch
   }
 
   if (role === "rider" && name === "getPendingRequests") {
-    const requests = s.serviceRequests.filter(
-      (r) =>
-        r.assignedRiderId === riderId &&
-        ["open", "acknowledged", "in_progress"].includes(r.status),
-    );
+    const requests = s.serviceRequests
+      .filter(
+        (r) =>
+          r.assignedRiderId === riderId &&
+          ["open", "acknowledged", "in_progress"].includes(r.status),
+      )
+      .map((r) => {
+        const coords =
+          r.latitude != null && r.longitude != null
+            ? [Number(r.latitude), Number(r.longitude)]
+            : s.home;
+        return { ...r, distanceMeters: Math.round(distance(s.truck, coords)) };
+      })
+      .sort((a, b) => (a.distanceMeters ?? 1e9) - (b.distanceMeters ?? 1e9));
     return { count: requests.length, requests };
+  }
+
+  if (role === "rider" && name === "prepareRouteIssue") {
+    const street = s.riderStreets.find(
+      (st) => st.id === String(args.streetId || "") && st.riderId === riderId,
+    );
+    if (!street) return { error: "Street is not assigned to this rider." };
+    const reason = String(args.reason || "").trim();
+    if (reason.length < 3) return { error: "Provide a short reason for skipping this street." };
+    const summary = `Skip ${street.name}, ${street.locality} (${reason}) and notify residents`;
+    dispatch({
+      type: "prepare_voice_action",
+      action: {
+        kind: "report_route_issue",
+        summary,
+        payload: { streetId: street.id, streetName: street.name, reason },
+      },
+    });
+    return { requiresConfirmation: true, confirmationId: "sim-pending", summary };
   }
 
   if (role === "rider" && name === "prepareCollectionStatusUpdate") {

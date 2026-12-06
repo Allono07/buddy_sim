@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -23,7 +23,7 @@ import { Link } from "react-router-dom";
 import OpsMap from "./OpsMap";
 import PhoneAiAssistant from "./PhoneAiAssistant";
 import { Status } from "./DashboardPanels";
-import { formatSpokenAlert } from "../simulation/engine";
+import { distance, formatSpokenAlert } from "../simulation/engine";
 import { useTheme } from "../Theme";
 
 const PRESET_LOCATIONS = [
@@ -42,16 +42,42 @@ export default function ResidentAppPanel({ sim }) {
   const [latInput, setLatInput] = useState(() => String(s.home[0]));
   const [lngInput, setLngInput] = useState(() => String(s.home[1]));
   const [addrInput, setAddrInput] = useState(() => s.homeAddress);
+  const [dwellDismissedId, setDwellDismissedId] = useState(null);
+  const [dwellReady, setDwellReady] = useState(false);
   const { toggle } = useTheme();
 
   const isRiderMode = s.phoneRole === "rider";
   const activeRiderId = s.assignedRiderId || s.zones[0].riderId;
   const riderStreets = s.riderStreets.filter((st) => st.riderId === activeRiderId);
-  const riderRequests = s.serviceRequests.filter(
-    (req) =>
-      req.assignedRiderId === activeRiderId &&
-      ["open", "acknowledged", "in_progress"].includes(req.status),
-  );
+  const riderRequests = s.serviceRequests
+    .filter(
+      (req) =>
+        req.assignedRiderId === activeRiderId &&
+        ["open", "acknowledged", "in_progress"].includes(req.status),
+    )
+    .map((req) => {
+      const coords =
+        req.latitude != null && req.longitude != null
+          ? [Number(req.latitude), Number(req.longitude)]
+          : s.home;
+      return { ...req, distanceMeters: Math.round(distance(s.truck, coords)) };
+    })
+    .sort((a, b) => (a.distanceMeters ?? 1e9) - (b.distanceMeters ?? 1e9));
+
+  const dwellCandidate =
+    isRiderMode && s.online && !s.moving
+      ? riderRequests.find(
+          (req) =>
+            req.distanceMeters <= 80 && req.id !== dwellDismissedId,
+        ) || null
+      : null;
+
+  useEffect(() => {
+    setDwellReady(false);
+    if (!dwellCandidate) return;
+    const timer = setTimeout(() => setDwellReady(true), 2500);
+    return () => clearTimeout(timer);
+  }, [dwellCandidate?.id, s.online, s.moving]);
 
   function login() {
     localStorage.setItem("isLoggedIn", "true");
@@ -215,16 +241,47 @@ export default function ResidentAppPanel({ sim }) {
                         <small>{riderRequests.length} assigned</small>
                       </button>
                     </div>
+                    {dwellReady && dwellCandidate && (
+                      <div className="ai-confirm-card" role="status" style={{ marginBottom: 12 }}>
+                        <strong>
+                          Stopped near {dwellCandidate.id} ({dwellCandidate.distanceMeters} m) — Mark resolved?
+                        </strong>
+                        <p>{dwellCandidate.street}: {dwellCandidate.description}</p>
+                        <div className="ai-confirm-actions">
+                          <button
+                            type="button"
+                            className="button"
+                            onClick={() => setDwellDismissedId(dwellCandidate.id)}
+                          >
+                            Dismiss
+                          </button>
+                          <button
+                            type="button"
+                            className="button primary"
+                            onClick={() =>
+                              d({
+                                type: "update_request_status",
+                                requestId: dwellCandidate.id,
+                                status: "resolved",
+                                note: "Resolved on dwell auto-prompt",
+                              })
+                            }
+                          >
+                            <CheckCircle2 size={13} /> Mark resolved
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     <h3>Assigned Streets ({s.assignedZoneLabel})</h3>
                     <div className="phone-list">
                       {riderStreets.map((st) => (
                         <div className="phone-list-item" key={st.id}>
                           <div>
                             <strong>{st.name}</strong>
-                            <small>{st.locality}</small>
+                            <small>{st.issue ? `Skipped: ${st.issueReason}` : st.locality}</small>
                           </div>
-                          <span className={`sim-chip ${st.collected ? "on" : ""}`}>
-                            {st.collected ? "Collected" : "Pending"}
+                          <span className={`sim-chip ${st.collected ? "on" : st.issue ? "warn" : ""}`}>
+                            {st.collected ? "Collected" : st.issue ? "Skipped" : "Pending"}
                           </span>
                         </div>
                       ))}
@@ -423,15 +480,33 @@ export default function ResidentAppPanel({ sim }) {
                     <PhoneAiAssistant sim={sim} role={s.phoneRole} />
                   ) : (
                     <div className="phone-list">
-                      {s.serviceRequests.map((req) => (
+                      {(isRiderMode ? riderRequests : s.serviceRequests).map((req) => (
                         <div className="phone-list-item column" key={req.id}>
                           <div className="phone-list-top">
                             <strong>{req.id} · {req.street}</strong>
-                            <span className={`sim-chip ${req.status}`}>
-                              {req.status.replace("_", " ")}
-                            </span>
+                            <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                              {req.distanceMeters != null && isRiderMode && (
+                                <span className="sim-chip">{req.distanceMeters}m</span>
+                              )}
+                              {req.severity && (
+                                <span className="sim-chip warn">{req.severity}</span>
+                              )}
+                              <span className={`sim-chip ${req.status}`}>
+                                {req.status.replace("_", " ")}
+                              </span>
+                            </div>
                           </div>
                           <p>{req.description}</p>
+                          {req.duplicateOf && (
+                            <small>Linked to nearby report {req.duplicateOf}</small>
+                          )}
+                          {req.photoDataUrl && (
+                            <img
+                              src={req.photoDataUrl}
+                              alt="Reported issue"
+                              className="sim-report-thumb"
+                            />
+                          )}
                           {req.resolutionNote && (
                             <small>Note: {req.resolutionNote}</small>
                           )}
@@ -514,12 +589,18 @@ export default function ResidentAppPanel({ sim }) {
                 {s.call ? <Phone size={20} /> : <Bell size={20} />}
                 <div>
                   <strong>
-                    {s.call ? "Voice Call (Simulated)" : "Waste Truck Nearby!"}
+                    {s.call
+                      ? "Voice Call (Simulated)"
+                      : s.routeIssueNotice
+                        ? "Collection Route Update"
+                        : "Waste Truck Nearby!"}
                   </strong>
                   <p>
-                    {s.call || s.spokenAlerts
-                      ? spokenPreview
-                      : "The collection truck is approaching your location."}
+                    {s.routeIssueNotice
+                      ? s.routeIssueNotice
+                      : s.call || s.spokenAlerts
+                        ? spokenPreview
+                        : "The collection truck is approaching your location."}
                   </p>
                 </div>
                 <button
