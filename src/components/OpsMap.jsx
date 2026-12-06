@@ -32,6 +32,22 @@ export default function OpsMap({ sim, compact = false }) {
     if (!ready) return;
     const group = layers.current;
     group.clearLayers();
+    if (!compact && Array.isArray(state.zones)) {
+      for (const zone of state.zones) {
+        if (!zone.active) continue;
+        const isAssigned = zone.riderId === state.assignedRiderId;
+        L.circle(zone.center, {
+          radius: zone.radiusMeters,
+          color: isAssigned ? "#218838" : "#6b7c70",
+          weight: isAssigned ? 2 : 1,
+          dashArray: "4 6",
+          fillColor: isAssigned ? "#37a853" : "#9aa89e",
+          fillOpacity: isAssigned ? 0.12 : 0.05,
+        })
+          .bindPopup(`${zone.label} (${zone.vehicleNumber})`)
+          .addTo(group);
+      }
+    }
     L.circleMarker(state.home, {
       radius: 8,
       color: "#fff",
@@ -58,7 +74,16 @@ export default function OpsMap({ sim, compact = false }) {
         .bindPopup("BBMP Truck")
         .addTo(group);
     }
-  }, [ready, state.home, state.truck, state.online, state.route]);
+  }, [
+    ready,
+    compact,
+    state.home,
+    state.truck,
+    state.online,
+    state.route,
+    state.zones,
+    state.assignedRiderId,
+  ]);
   function center() {
     map.current?.fitBounds(
       L.latLngBounds(

@@ -9,7 +9,9 @@ import {
   START,
   delay,
   distance,
+  formatSpokenAlert,
 } from "./engine.js";
+import { executeSimLiveToolCall } from "./geminiClient.js";
 test("route preserves eleven points, endpoints, timing and distance", () => {
   const route = routeTo(START, HOME);
   assert.equal(route.length, 11);
@@ -66,4 +68,99 @@ test("disabled push suppresses automatic notifications and location reroutes", (
   s = reducer(s, { type: "location", value: home });
   assert.deepEqual(s.route.at(-1), home);
   assert.equal(s.step, 0);
+});
+
+test("geo auto-assignment matches SG Palya, clears outside zones, and preserves manual override", () => {
+  let s = reducer(initialState, {
+    type: "location",
+    value: [12.9335, 77.6055],
+    address: "4th Cross, SG Palya",
+  });
+  assert.equal(s.assignmentMode, "auto_geo");
+  assert.equal(s.assignedRiderId, "rider-sg-palya");
+
+  s = reducer(s, {
+    type: "location",
+    value: [13.05, 77.5],
+    address: "Far North",
+  });
+  assert.equal(s.assignmentMode, "unassigned");
+  assert.equal(s.assignedRiderId, null);
+
+  s = reducer(s, {
+    type: "set_manual_override",
+    enabled: true,
+    riderId: "rider-sg-palya",
+  });
+  assert.equal(s.assignmentMode, "admin");
+  assert.equal(s.assignedRiderId, "rider-sg-palya");
+
+  s = reducer(s, { type: "location", value: HOME, address: "Central" });
+  assert.equal(s.assignmentMode, "admin");
+  assert.equal(s.assignedRiderId, "rider-sg-palya");
+});
+
+test("AI assistant flows support map query, report confirmation, rider resolution, admin analytics, and spoken TTS", () => {
+  const spoken = formatSpokenAlert(30, "KA-01-AB-1234", "SG Palya Zone");
+  assert.equal(
+    spoken,
+    "TrashBuddy is 30 meters away, vehicle number K A 01 A B 1234, near SG Palya Zone.",
+  );
+
+  // Resident asks where rider is -> executes getVehicleStatus tool
+  let s = reducer(initialState, { type: "online" });
+  const dispatch = (a) => {
+    s = reducer(s, a);
+  };
+  const locRes = executeSimLiveToolCall(
+    "resident",
+    "getVehicleStatus",
+    {},
+    () => s,
+    dispatch,
+  );
+  assert.equal(locRes.assigned, true);
+  assert.equal(locRes.vehicle.vehicleNumber, "KA-01-1234");
+
+  // Resident prepares + confirms missed pickup report
+  const prepRes = executeSimLiveToolCall(
+    "resident",
+    "prepareMissedCollectionReport",
+    { description: "Missed pickup on 4th Cross" },
+    () => s,
+    dispatch,
+  );
+  assert.equal(prepRes.requiresConfirmation, true);
+  executeSimLiveToolCall(
+    "resident",
+    "confirmPreparedAction",
+    {},
+    () => s,
+    dispatch,
+  );
+  assert.equal(s.serviceRequests[0].id, "REQ-103");
+  assert.equal(s.serviceRequests[0].assignedRiderId, "rider-central-01");
+
+  // Rider prepares + confirms marking request resolved
+  const riderPrep = executeSimLiveToolCall(
+    "rider",
+    "prepareServiceRequestStatusUpdate",
+    { requestId: "REQ-103", status: "resolved" },
+    () => s,
+    dispatch,
+  );
+  assert.equal(riderPrep.requiresConfirmation, true);
+  executeSimLiveToolCall("rider", "confirmPreparedAction", {}, () => s, dispatch);
+  assert.equal(s.serviceRequests[0].status, "resolved");
+
+  // Admin analytics reflects live totals
+  const adminRes = executeSimLiveToolCall(
+    "admin",
+    "getAdminAnalytics",
+    {},
+    () => s,
+    dispatch,
+  );
+  assert.equal(adminRes.totalUsers, 48);
+  assert.equal(adminRes.serviceRequests.byStatus.resolved, 1);
 });

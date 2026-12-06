@@ -2,19 +2,15 @@ import { useState } from "react";
 import {
   LayoutDashboard,
   SlidersHorizontal,
-  Activity,
   Settings,
+  Sparkles,
   ArrowUpRight,
 } from "lucide-react";
 import { useSimulation } from "../simulation/useSimulation";
 import ResidentAppPanel from "../components/ResidentAppPanel";
-import OpsMap from "../components/OpsMap";
+import AdminAiPanel from "../components/AdminAiPanel";
 import {
-  Card,
   Status,
-  TruckControls,
-  LiveMetrics,
-  EventsFeed,
   ScenariosPanel,
   AlertsPanel,
   DashboardSettings,
@@ -29,8 +25,8 @@ export default function Dashboard() {
         <nav aria-label="Simulation navigation">
           {[
             [LayoutDashboard, "Overview"],
+            [Sparkles, "AI Copilot"],
             [SlidersHorizontal, "Controls"],
-            [Activity, "Events"],
             [Settings, "Settings"],
           ].map(([Icon, name]) => (
             <button
@@ -72,29 +68,14 @@ export default function Dashboard() {
           <ResidentAppPanel sim={sim} />
           <div className="operations">
             {tab === "Overview" ? (
-              <>
-                <div className="panel-grid">
-                  <TruckControls sim={sim} />
-                  <LiveMetrics sim={sim} />
-                </div>
-                <div className="panel-grid">
-                  <Card title="Ops Map" sub="Resident and truck view">
-                    <OpsMap sim={sim} />
-                    <div className="map-legend">
-                      <span>● Resident</span>
-                      <span>● BBMP truck</span>
-                    </div>
-                  </Card>
-                  <EventsFeed sim={sim} />
-                </div>
-              </>
+              <AdminAiPanel sim={sim} />
+            ) : tab === "AI Copilot" ? (
+              <AdminAiPanel sim={sim} />
             ) : tab === "Controls" ? (
               <>
                 <ScenariosPanel sim={sim} />
                 <AlertsPanel sim={sim} />
               </>
-            ) : tab === "Events" ? (
-              <EventsFeed sim={sim} />
             ) : (
               <DashboardSettings sim={sim} />
             )}

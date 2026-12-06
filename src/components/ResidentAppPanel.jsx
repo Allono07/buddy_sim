@@ -15,11 +15,23 @@ import {
   Home,
   Signal,
   BatteryFull,
+  Sparkles,
+  FileText,
+  CheckCircle2,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import OpsMap from "./OpsMap";
+import PhoneAiAssistant from "./PhoneAiAssistant";
 import { Status } from "./DashboardPanels";
+import { formatSpokenAlert } from "../simulation/engine";
 import { useTheme } from "../Theme";
+
+const PRESET_LOCATIONS = [
+  { label: "Central", address: "123, Green Street, Bengaluru", lat: 12.9716, lng: 77.5946 },
+  { label: "SG Palya", address: "4th Cross, SG Palya, Bengaluru", lat: 12.9335, lng: 77.6055 },
+  { label: "Outside", address: "Outer Ring Road North", lat: 13.025, lng: 77.55 },
+];
+
 export default function ResidentAppPanel({ sim }) {
   const { state: s, dispatch: d } = sim;
   const [screen, setScreen] = useState(() =>
@@ -27,18 +39,32 @@ export default function ResidentAppPanel({ sim }) {
   );
   const [disclaimer, setDisclaimer] = useState(false);
   const [error, setError] = useState("");
+  const [latInput, setLatInput] = useState(() => String(s.home[0]));
+  const [lngInput, setLngInput] = useState(() => String(s.home[1]));
+  const [addrInput, setAddrInput] = useState(() => s.homeAddress);
   const { toggle } = useTheme();
+
+  const isRiderMode = s.phoneRole === "rider";
+  const activeRiderId = s.assignedRiderId || s.zones[0].riderId;
+  const riderStreets = s.riderStreets.filter((st) => st.riderId === activeRiderId);
+  const riderRequests = s.serviceRequests.filter(
+    (req) =>
+      req.assignedRiderId === activeRiderId &&
+      ["open", "acknowledged", "in_progress"].includes(req.status),
+  );
+
   function login() {
     localStorage.setItem("isLoggedIn", "true");
     setScreen("home");
     setDisclaimer(true);
     d({ type: "log", msg: "User logged in.", level: "success" });
   }
+
   function save(e) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
-    const lat = Number(data.get("lat")),
-      lng = Number(data.get("lng"));
+    const lat = Number(data.get("lat"));
+    const lng = Number(data.get("lng"));
     if (
       !Number.isFinite(lat) ||
       !Number.isFinite(lng) ||
@@ -48,14 +74,57 @@ export default function ResidentAppPanel({ sim }) {
       setError("Please enter valid coordinates.");
       return;
     }
+    setError("");
     d({ type: "location", value: [lat, lng], address: data.get("address") });
     setScreen("home");
   }
+
+  const spokenPreview = formatSpokenAlert(
+    Math.round(sim.distance),
+    s.assignedVehicleNumber || "KA-01-1234",
+    s.assignedZoneLabel,
+  );
+
   return (
     <section className="resident">
       <div className="resident-label">
-        <span className="small-label">RESIDENT APP</span>
-        <span>LIVE PREVIEW</span>
+        <span className="small-label">
+          {isRiderMode ? "RIDER APP" : "RESIDENT APP"}
+        </span>
+        {screen !== "login" ? (
+          <div
+            className="role-switcher"
+            role="tablist"
+            aria-label="App preview mode"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isRiderMode}
+              className={!isRiderMode ? "active" : ""}
+              onClick={() => {
+                d({ type: "set_phone_role", role: "resident" });
+                setScreen("home");
+              }}
+            >
+              Resident
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isRiderMode}
+              className={isRiderMode ? "active" : ""}
+              onClick={() => {
+                d({ type: "set_phone_role", role: "rider" });
+                setScreen("home");
+              }}
+            >
+              Rider
+            </button>
+          </div>
+        ) : (
+          <span>LIVE PREVIEW</span>
+        )}
       </div>
       <div className="phone">
         <div className="phone-status">
@@ -71,7 +140,7 @@ export default function ResidentAppPanel({ sim }) {
             <Link to="/" aria-label="Home">
               <Home size={18} />
             </Link>
-            <span>Trash Buddy</span>
+            <span>{isRiderMode ? "TrashBuddy Rider" : "Trash Buddy"}</span>
             <button aria-label="Toggle resident theme" onClick={toggle}>
               <Moon size={17} />
             </button>
@@ -92,152 +161,321 @@ export default function ResidentAppPanel({ sim }) {
           ) : (
             <>
               {screen === "home" ? (
-                <>
-                  <div className="resident-welcome">
-                    <div>
-                      <small>Welcome back,</small>
-                      <h2>Bob!</h2>
-                    </div>
-                    <button
-                      className="icon-button"
-                      aria-label="Logout"
-                      onClick={() => {
-                        localStorage.removeItem("isLoggedIn");
-                        setScreen("login");
-                      }}
-                    >
-                      <LogOut size={16} />
-                    </button>
-                  </div>
-                  <div className="pickup">
-                    <span className="small-label">YOUR NEXT COLLECTION</span>
-                    <div className="flex justify-between items-center">
-                      <h3>
-                        {s.arrived
-                          ? "Your truck is here."
-                          : s.online
-                            ? "On the way to a cleaner day."
-                            : "A cleaner day starts with you."}
-                      </h3>
-                      <img
-                        src="/assets/images/rider_app.png"
-                        alt="Waste truck"
-                      />
-                    </div>
-                    <Status sim={sim} />
-                  </div>
+                isRiderMode ? (
                   <div className="phone-section">
-                    <div className="flex justify-between">
-                      <h3>Your Location</h3>
-                      <MapPin size={16} />
+                    <div className="resident-welcome" style={{ padding: "4px 0 10px" }}>
+                      <div>
+                        <small>Assigned Rider</small>
+                        <h2>{s.assignedRiderName || "Allen Thomson"}</h2>
+                      </div>
+                      <span className="sim-chip">{s.assignedVehicleNumber || "KA-01-1234"}</span>
                     </div>
-                    <OpsMap sim={sim} compact />
-                    <small className="registered">
-                      <span className="live-dot" /> Location Registered
-                    </small>
-                    <h3>Quick Actions</h3>
-                    <div className="quick-actions">
-                      <button onClick={() => setScreen("location")}>
-                        <MapPin size={21} />
-                        <strong>Update Location</strong>
-                        <small>Set your home</small>
+                    <div className="pickup" style={{ margin: "0 0 12px" }}>
+                      <div className="flex justify-between items-center" style={{ marginBottom: 8 }}>
+                        <span className="small-label">RIDER TRACKING</span>
+                        <Status sim={sim} />
+                      </div>
+                      <div style={{ display: "grid", gap: 8 }}>
+                        <button
+                          type="button"
+                          className={`button full ${s.online ? "" : "primary"}`}
+                          onClick={() => d({ type: "online" })}
+                        >
+                          <Power size={15} />
+                          {s.online
+                            ? "Turn Off Location Tracking"
+                            : "Turn On Location Tracking"}
+                        </button>
+                        <button
+                          type="button"
+                          className="button primary full"
+                          disabled={!s.online}
+                          onClick={() =>
+                            d({ type: s.moving || s.paused ? "pause" : "start" })
+                          }
+                        >
+                          {s.moving ? <Pause size={15} /> : <Play size={15} />}
+                          {s.moving
+                            ? "Pause Journey"
+                            : s.paused
+                              ? "Resume Journey"
+                              : "Start Journey"}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="quick-actions" style={{ marginBottom: 14 }}>
+                      <button onClick={() => setScreen("ai")}>
+                        <Sparkles size={20} />
+                        <strong>Rider Voice AI</strong>
+                        <small>Hands-free field</small>
                       </button>
-                      <button onClick={() => setScreen("tracking")}>
-                        <Truck size={21} />
-                        <strong>Track Vehicle</strong>
-                        <small>Live status</small>
+                      <button onClick={() => setScreen("rider_requests")}>
+                        <FileText size={20} />
+                        <strong>Pending Requests</strong>
+                        <small>{riderRequests.length} assigned</small>
                       </button>
+                    </div>
+                    <h3>Assigned Streets ({s.assignedZoneLabel})</h3>
+                    <div className="phone-list">
+                      {riderStreets.map((st) => (
+                        <div className="phone-list-item" key={st.id}>
+                          <div>
+                            <strong>{st.name}</strong>
+                            <small>{st.locality}</small>
+                          </div>
+                          <span className={`sim-chip ${st.collected ? "on" : ""}`}>
+                            {st.collected ? "Collected" : "Pending"}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   </div>
-                </>
+                ) : (
+                  <>
+                    <div className="resident-welcome">
+                      <div>
+                        <small>Welcome back,</small>
+                        <h2>Bob!</h2>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          className="ai-chip"
+                          aria-label="Talk to TrashBuddy"
+                          onClick={() => setScreen("ai")}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "6px 10px",
+                          }}
+                        >
+                          <Sparkles size={13} /> AI
+                        </button>
+                        <button
+                          className="icon-button"
+                          aria-label="Logout"
+                          onClick={() => {
+                            localStorage.removeItem("isLoggedIn");
+                            setScreen("login");
+                          }}
+                        >
+                          <LogOut size={16} />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="pickup">
+                      <span className="small-label">YOUR NEXT COLLECTION</span>
+                      <div className="flex justify-between items-center">
+                        <h3>
+                          {s.arrived
+                            ? "Your truck is here."
+                            : s.online
+                              ? "On the way to a cleaner day."
+                              : "A cleaner day starts with you."}
+                        </h3>
+                        <img
+                          src="/assets/images/rider_app.png"
+                          alt="Waste truck"
+                        />
+                      </div>
+                      <Status sim={sim} />
+                    </div>
+                    <div className="phone-section">
+                      <div className="flex justify-between">
+                        <h3>Your Location</h3>
+                        <MapPin size={16} />
+                      </div>
+                      <OpsMap sim={sim} compact />
+                      <small className="registered">
+                        <span className="live-dot" />
+                        {s.assignedRiderId
+                          ? `${s.assignmentMode === "admin" ? "Manual override" : "Auto geo"} · ${s.assignedVehicleNumber} (${s.assignedZoneLabel})`
+                          : "Outside rider coverage zone"}
+                      </small>
+                      <h3>Quick Actions</h3>
+                      <div className="quick-actions">
+                        <button
+                          onClick={() => {
+                            setLatInput(String(s.home[0]));
+                            setLngInput(String(s.home[1]));
+                            setAddrInput(s.homeAddress);
+                            setScreen("location");
+                          }}
+                        >
+                          <MapPin size={21} />
+                          <strong>Update Location</strong>
+                          <small>Set your home</small>
+                        </button>
+                        <button onClick={() => setScreen("tracking")}>
+                          <Truck size={21} />
+                          <strong>Track Vehicle</strong>
+                          <small>Live status</small>
+                        </button>
+                        <button onClick={() => setScreen("reports")}>
+                          <FileText size={21} />
+                          <strong>My reports</strong>
+                          <small>{s.serviceRequests.length} submitted</small>
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )
               ) : (
                 <div className="phone-section">
                   <button className="back" onClick={() => setScreen("home")}>
                     <ArrowLeft size={16} />{" "}
                     {screen === "location"
                       ? "Update Location"
-                      : "Live Tracking"}
+                      : screen === "tracking"
+                        ? "Live Tracking"
+                        : screen === "ai"
+                          ? isRiderMode
+                            ? "Rider Voice AI"
+                            : "Talk to TrashBuddy"
+                          : screen === "reports"
+                            ? "My reports"
+                            : "Pending Requests"}
                   </button>
-                  <OpsMap sim={sim} compact />
+
                   {screen === "location" ? (
-                    <form onSubmit={save} className="location-form">
-                      <label className="field">
-                        Address
-                        <input
-                          name="address"
-                          defaultValue="123, Green Street, Bangalore"
-                        />
-                      </label>
-                      <label className="field">
-                        Latitude
-                        <input
-                          name="lat"
-                          type="number"
-                          step="any"
-                          min="-90"
-                          max="90"
-                          defaultValue={s.home[0]}
-                          required
-                        />
-                      </label>
-                      <label className="field">
-                        Longitude
-                        <input
-                          name="lng"
-                          type="number"
-                          step="any"
-                          min="-180"
-                          max="180"
-                          defaultValue={s.home[1]}
-                          required
-                        />
-                      </label>
-                      <p role="alert">{error}</p>
-                      <button className="button primary full">
-                        Confirm Location
-                      </button>
-                    </form>
+                    <>
+                      <OpsMap sim={sim} compact />
+                      <div className="preset-pills">
+                        {PRESET_LOCATIONS.map((p) => (
+                          <button
+                            key={p.label}
+                            type="button"
+                            className="ai-chip"
+                            onClick={() => {
+                              setAddrInput(p.address);
+                              setLatInput(String(p.lat));
+                              setLngInput(String(p.lng));
+                            }}
+                          >
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
+                      <form onSubmit={save} className="location-form">
+                        <label className="field">
+                          Address
+                          <input
+                            name="address"
+                            value={addrInput}
+                            onChange={(e) => setAddrInput(e.target.value)}
+                          />
+                        </label>
+                        <label className="field">
+                          Latitude
+                          <input
+                            name="lat"
+                            type="number"
+                            step="any"
+                            min="-90"
+                            max="90"
+                            value={latInput}
+                            onChange={(e) => setLatInput(e.target.value)}
+                            required
+                          />
+                        </label>
+                        <label className="field">
+                          Longitude
+                          <input
+                            name="lng"
+                            type="number"
+                            step="any"
+                            min="-180"
+                            max="180"
+                            value={lngInput}
+                            onChange={(e) => setLngInput(e.target.value)}
+                            required
+                          />
+                        </label>
+                        <p role="alert">{error}</p>
+                        <button className="button primary full">
+                          Confirm Location
+                        </button>
+                      </form>
+                    </>
+                  ) : screen === "tracking" ? (
+                    <>
+                      <OpsMap sim={sim} compact />
+                      <div className="driver">
+                        <Truck />
+                        <strong>
+                          Rider: {s.assignedRiderName || "Unassigned"}
+                        </strong>
+                        <small>
+                          Vehicle: {s.assignedVehicleNumber || "Outside zone"}
+                        </small>
+                        <Status sim={sim} />
+                        <p>
+                          {s.online
+                            ? sim.distance < 30
+                              ? "Arrived"
+                              : `${Math.round(sim.distance)}m away`
+                            : "Rider Offline"}
+                        </p>
+                      </div>
+                    </>
+                  ) : screen === "ai" ? (
+                    <PhoneAiAssistant sim={sim} role={s.phoneRole} />
                   ) : (
-                    <div className="driver">
-                      <Truck />
-                      <strong>Rider: Allen Thomson</strong>
-                      <small>Vehicle: KA-01-1234</small>
-                      <Status sim={sim} />
-                      <p>
-                        {s.online
-                          ? sim.distance < 30
-                            ? "Arrived"
-                            : `${Math.round(sim.distance)}m away`
-                          : "Rider Offline"}
-                      </p>
+                    <div className="phone-list">
+                      {s.serviceRequests.map((req) => (
+                        <div className="phone-list-item column" key={req.id}>
+                          <div className="phone-list-top">
+                            <strong>{req.id} · {req.street}</strong>
+                            <span className={`sim-chip ${req.status}`}>
+                              {req.status.replace("_", " ")}
+                            </span>
+                          </div>
+                          <p>{req.description}</p>
+                          {req.resolutionNote && (
+                            <small>Note: {req.resolutionNote}</small>
+                          )}
+                          {isRiderMode && req.status !== "resolved" && (
+                            <div className="ai-confirm-actions">
+                              {req.status !== "in_progress" && (
+                                <button
+                                  type="button"
+                                  className="button"
+                                  onClick={() =>
+                                    d({
+                                      type: "update_request_status",
+                                      requestId: req.id,
+                                      status: "in_progress",
+                                      note: "On the way",
+                                    })
+                                  }
+                                >
+                                  In progress
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="button primary"
+                                onClick={() =>
+                                  d({
+                                    type: "update_request_status",
+                                    requestId: req.id,
+                                    status: "resolved",
+                                    note: "Resolved by rider",
+                                  })
+                                }
+                              >
+                                <CheckCircle2 size={13} /> Mark resolved
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
               )}
-              <div className="mobile-fabs">
-                <button
-                  aria-label="Toggle Driver Online"
-                  className={`icon-button ${s.online ? "primary" : ""}`}
-                  onClick={() => d({ type: "online" })}
-                >
-                  <Power size={20} />
-                </button>
-                <button
-                  aria-label={
-                    s.moving
-                      ? "Pause route"
-                      : s.paused
-                        ? "Resume route"
-                        : "Start route"
-                  }
-                  className="icon-button primary"
-                  onClick={() =>
-                    d({ type: s.moving || s.paused ? "pause" : "start" })
-                  }
-                >
-                  {s.moving ? <Pause size={20} /> : <Play size={20} />}
-                </button>
-              </div>
+
             </>
           )}
           <AnimatePresence>
@@ -279,8 +517,8 @@ export default function ResidentAppPanel({ sim }) {
                     {s.call ? "Voice Call (Simulated)" : "Waste Truck Nearby!"}
                   </strong>
                   <p>
-                    {s.call
-                      ? "Trash Buddy alert: waste truck is getting close to your location."
+                    {s.call || s.spokenAlerts
+                      ? spokenPreview
                       : "The collection truck is approaching your location."}
                   </p>
                 </div>

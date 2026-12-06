@@ -1525,8 +1525,7 @@ footer a {
   .sidebar,
   .dashboard-heading,
   .operations,
-  .phone-footnote,
-  .resident-label {
+  .phone-footnote {
     display: none;
   }
   .dashboard-main {
@@ -1942,4 +1941,224 @@ footer a {
     width: 100%;
     margin: 0 auto;
   }
+}
+
+.role-switcher {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--soft);
+  border: 1px solid var(--border);
+}
+.role-switcher button {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.role-switcher button.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 4px #0001;
+}
+.ai-phone-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ai-status-pill {
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.ai-chips,
+.preset-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ai-chip {
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--soft);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 600;
+}
+.ai-inline-map {
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.ai-confirm-card {
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--soft);
+  border: 1.5px solid var(--primary);
+  color: var(--text);
+  display: grid;
+  gap: 7px;
+}
+.ai-confirm-card strong {
+  font-size: 11px;
+}
+.ai-confirm-card p {
+  font-size: 10px;
+  margin: 0;
+  line-height: 1.4;
+}
+.ai-confirm-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ai-confirm-actions .button {
+  flex: 1;
+  min-height: 30px;
+  padding: 5px 8px;
+  font-size: 10px;
+}
+.ai-chat-log {
+  display: grid;
+  gap: 7px;
+  max-height: 190px;
+  overflow-y: auto;
+  padding: 2px 0;
+}
+.ai-bubble {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 11px;
+}
+.ai-bubble.user {
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  justify-self: end;
+  max-width: 90%;
+}
+.ai-bubble.assistant {
+  background: var(--soft);
+  justify-self: start;
+  max-width: 95%;
+}
+.ai-bubble small {
+  display: block;
+  font-size: 9px;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.ai-bubble p {
+  margin: 0;
+  line-height: 1.38;
+}
+.ai-input-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.ai-input-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+}
+.phone-list {
+  display: grid;
+  gap: 8px;
+}
+.phone-list-item {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+.phone-list-item.column {
+  flex-direction: column;
+  align-items: stretch;
+}
+.phone-list-item p {
+  margin: 4px 0;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.phone-list-item small {
+  display: block;
+  font-size: 9px;
+  color: var(--muted);
+}
+.phone-list-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.sim-chip {
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: capitalize;
+  background: var(--soft);
+  border: 1px solid var(--border);
+  color: var(--text);
+  white-space: nowrap;
+}
+.sim-chip.on,
+.sim-chip.resolved {
+  background: color-mix(in srgb, var(--primary) 16%, var(--surface));
+  border-color: var(--primary);
+}
+.sim-chip.warn,
+.sim-chip.open,
+.sim-chip.in_progress {
+  background: color-mix(in srgb, #d17640 16%, var(--surface));
+  border-color: #d17640;
+}
+.admin-ai-stack {
+  display: grid;
+  gap: 18px;
+}
+.admin-ai-answer {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--soft);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.admin-ai-answer p {
+  margin: 8px 0;
+  line-height: 1.45;
+}
+.admin-ai-answer pre {
+  margin: 8px 0 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 10px;
+  overflow-x: auto;
 }

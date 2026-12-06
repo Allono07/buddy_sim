@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { motion } from "framer-motion";
+import { getSimBackendUrl, setSimBackendUrl } from "../simulation/geminiClient";
 import {
   Power,
   Play,
@@ -236,6 +238,20 @@ export function AlertsPanel({ sim }) {
       <label className="check">
         <input
           type="checkbox"
+          checked={sim.state.spokenAlerts}
+          onChange={(e) =>
+            sim.dispatch({
+              type: "setting",
+              key: "spokenAlerts",
+              value: e.target.checked,
+            })
+          }
+        />
+        Speak vehicle number &amp; distance after short chime (TTS)
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
           checked={sim.state.autoVoice}
           onChange={(e) =>
             sim.dispatch({
@@ -252,11 +268,35 @@ export function AlertsPanel({ sim }) {
 }
 export function DashboardSettings({ sim }) {
   const { theme, toggle } = useTheme();
+  const [backendUrl, setBackendUrl] = useState(() => getSimBackendUrl());
+  const [savedNotice, setSavedNotice] = useState("");
   return (
-    <Card title="Dashboard Settings" sub="Theme and UX notes">
+    <Card title="Dashboard Settings" sub="Theme, Gemini backend & preferences">
       <button className="button" onClick={toggle}>
         Switch to {theme === "dark" ? "light" : "dark"} theme
       </button>
+      <label className="field" style={{ marginTop: 12 }}>
+        TrashBuddy AI Backend URL
+        <div className="ai-input-row" style={{ marginTop: 4 }}>
+          <input
+            value={backendUrl}
+            onChange={(e) => setBackendUrl(e.target.value)}
+            placeholder="http://localhost:3000"
+          />
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => {
+              const next = setSimBackendUrl(backendUrl);
+              setBackendUrl(next);
+              setSavedNotice(`Saved (${next})`);
+            }}
+          >
+            Save URL
+          </button>
+        </div>
+      </label>
+      {savedNotice && <small className="muted">{savedNotice}</small>}
       <label className="check">
         <input
           type="checkbox"
