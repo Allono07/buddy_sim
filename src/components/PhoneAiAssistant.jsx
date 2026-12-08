@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Send, Volume2, CheckCircle2, XCircle, Camera, Clock } from "lucide-react";
 import OpsMap from "./OpsMap";
+import FormattedAiText from "./FormattedAiText";
 import {
   sendSimGeminiChat,
   triageSimPhoto,
@@ -345,7 +346,7 @@ export default function PhoneAiAssistant({ sim, role = "resident" }) {
               {m.speaker}
               {m.tool ? ` · ${m.tool}` : ""}
             </small>
-            <p>{m.text}</p>
+            {m.speaker === "You" ? <p>{m.text}</p> : <FormattedAiText text={m.text} />}
           </div>
         ))}
       </div>

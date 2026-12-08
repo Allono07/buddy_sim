@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Sparkles, CheckCircle2, Mic, MicOff, Send } from "lucide-react";
 import { Card } from "./DashboardPanels";
+import FormattedAiText from "./FormattedAiText";
 import {
   getSimBackendUrl,
   sendSimGeminiChat,
@@ -151,7 +152,7 @@ export default function AdminAiPanel({ sim }) {
               <Sparkles size={15} />
               <strong>Gemini response</strong>
             </div>
-            <p>{result.answer}</p>
+            <FormattedAiText text={result.answer} />
             {result.toolCalls?.length > 0 && (
               <details>
                 <summary>Tool result ({result.toolCalls[0].name})</summary>
