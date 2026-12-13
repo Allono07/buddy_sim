@@ -194,3 +194,30 @@ test("AI assistant flows support map query, report confirmation, rider resolutio
   assert.equal(skippedStreet.issueReason, "Road blocked for metro work");
   assert.match(s.routeIssueNotice, /Church Street/);
 });
+
+test("dummy notification center records seeded items, broadcasts, voice/proximity alerts, removals, and clear all", () => {
+  assert.ok(initialState.notificationHistory.length >= 3);
+  assert.ok(initialState.notificationHistory.some((n) => n.type === "waste_admin_broadcast"));
+
+  let s = reducer(initialState, {
+    type: "send_dummy_broadcast",
+    title: "Public Holiday Collection Delay",
+    body: "No collection today",
+  });
+  assert.equal(s.notifications, 1);
+  assert.equal(s.notice, true);
+  assert.equal(s.broadcastNotice.title, "Public Holiday Collection Delay");
+  assert.equal(s.notificationHistory[0].type, "waste_admin_broadcast");
+  assert.equal(s.notificationHistory[0].read, false);
+
+  s = reducer(s, { type: "mark_notifications_read" });
+  assert.ok(s.notificationHistory.every((n) => n.read === true));
+
+  const firstId = s.notificationHistory[0].id;
+  const prevLen = s.notificationHistory.length;
+  s = reducer(s, { type: "remove_notification", id: firstId });
+  assert.equal(s.notificationHistory.length, prevLen - 1);
+
+  s = reducer(s, { type: "clear_notifications" });
+  assert.deepEqual(s.notificationHistory, []);
+});

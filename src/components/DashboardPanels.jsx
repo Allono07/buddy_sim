@@ -234,6 +234,13 @@ export function AlertsPanel({ sim }) {
           <Phone size={16} />
           Voice Call
         </button>
+        <button
+          className="button"
+          onClick={() => sim.dispatch({ type: "send_dummy_broadcast" })}
+        >
+          <Bell size={16} />
+          Dummy Broadcast
+        </button>
       </div>
       <label className="check">
         <input

@@ -123,6 +123,45 @@ export const initialState = {
   spokenAlerts: true,
   callMode: "manual-selection",
   events: [],
+  notificationHistory: [
+    {
+      id: "sim-seed-broadcast",
+      type: "waste_admin_broadcast",
+      categoryLabel: "Broadcast",
+      statusLabel: "Delivered",
+      title: "Morning collection window update",
+      body: "MG Road & SG Palya collection routes are scheduled between 8:15 AM – 8:35 AM today.",
+      street: "All simulated zones",
+      reason: "",
+      createdAt: "2026-12-13T02:45:00.000Z",
+      read: false,
+    },
+    {
+      id: "sim-seed-request",
+      type: "service_request_update",
+      categoryLabel: "My report",
+      statusLabel: "Open",
+      title: "Missed Collection • Open",
+      body: "Dry waste bin was missed during the morning round.",
+      street: "Green Street, MG Road",
+      reason: "",
+      createdAt: "2026-12-13T02:15:00.000Z",
+      read: false,
+    },
+    {
+      id: "sim-seed-collected",
+      type: "waste_collection_completed",
+      categoryLabel: "Collected",
+      statusLabel: "Completed",
+      title: "Waste collected on Green Street",
+      body: "Vehicle KA-01-1234 completed yesterday’s collection pickup.",
+      street: "Green Street, MG Road",
+      reason: "",
+      createdAt: "2026-12-12T03:05:00.000Z",
+      read: true,
+    },
+  ],
+  broadcastNotice: null,
   notice: false,
   call: false,
   phoneRole: "resident",
@@ -198,23 +237,68 @@ function log(s, msg, type = "info") {
   };
 }
 
+function pushSimNotification(s, entry) {
+  const item = {
+    id: entry.id || `sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    type: entry.type || "waste_collection_street_alert",
+    categoryLabel: entry.categoryLabel || "Update",
+    statusLabel: entry.statusLabel || "Delivered",
+    title: entry.title || "TrashBuddy Update",
+    body: entry.body || "",
+    street: entry.street || "",
+    reason: entry.reason || "",
+    createdAt: entry.createdAt || new Date().toISOString(),
+    read: Boolean(entry.read),
+  };
+  return {
+    ...s,
+    notificationHistory: [item, ...(s.notificationHistory || [])].slice(0, 40),
+  };
+}
+
 function notify(s) {
-  s = s.push
-    ? log(
-        { ...s, notice: true, notifications: s.notifications + 1 },
-        "Waste Truck Nearby!",
-        "warn",
-      )
-    : log(s, "Push notifications disabled; alert skipped.");
-  return s.autoVoice ? voice(s) : s;
+  if (!s.push) {
+    return log(s, "Push notifications disabled; alert skipped.");
+  }
+  const distMeters = Math.round(distance(s.truck, s.home));
+  const body = formatSpokenAlert(
+    distMeters,
+    s.assignedVehicleNumber || "KA-01-1234",
+    s.assignedZoneLabel,
+  );
+  let next = pushSimNotification(
+    { ...s, notice: true, broadcastNotice: null, notifications: s.notifications + 1 },
+    {
+      type: "waste_collection_street_alert",
+      categoryLabel: "Vehicle nearby",
+      statusLabel: "Delivered",
+      title: "Waste Truck Nearby!",
+      body,
+      street: s.homeAddress,
+    },
+  );
+  next = log(next, "Waste Truck Nearby!", "warn");
+  return s.autoVoice ? voice(next) : next;
 }
 
 function voice(s) {
-  return log(
+  const distMeters = Math.round(distance(s.truck, s.home));
+  const next = pushSimNotification(
     { ...s, calls: s.calls + 1, call: true },
-    "Voice call triggered (simulated).",
-    "warn",
+    {
+      type: "automated_call",
+      categoryLabel: "Auto call",
+      statusLabel: "Completed",
+      title: "Automated collection call (Simulated)",
+      body: formatSpokenAlert(
+        distMeters,
+        s.assignedVehicleNumber || "KA-01-1234",
+        s.assignedZoneLabel,
+      ),
+      street: s.homeAddress,
+    },
   );
+  return log(next, "Voice call triggered (simulated).", "warn");
 }
 
 function reset(s) {
@@ -267,12 +351,20 @@ export function reducer(s, a) {
       return log(reset(s), "Route reset to start position.");
     case "tick": {
       if (!s.moving) return s;
-      if (s.step >= s.route.length)
-        return log(
+      if (s.step >= s.route.length) {
+        const arrivedState = pushSimNotification(
           { ...s, moving: false, arrived: true },
-          "Truck arrived at resident location!",
-          "success",
+          {
+            type: "waste_collection_completed",
+            categoryLabel: "Collected",
+            statusLabel: "Completed",
+            title: `Waste collected near ${s.homeAddress}`,
+            body: `${s.assignedVehicleNumber || "KA-01-1234"} (${s.assignedRiderName || "Assigned Rider"}) arrived at your collection point.`,
+            street: s.homeAddress,
+          },
         );
+        return log(arrivedState, "Truck arrived at resident location!", "success");
+      }
       let next = { ...s, truck: s.route[s.step], step: s.step + 1 };
       if (s.step === s.route.length - 3) next = notify(next);
       return next;
@@ -363,18 +455,29 @@ export function reducer(s, a) {
           resolutionNote: "",
           createdAt: new Date().toISOString(),
         };
-        return log(
+        const nextState = pushSimNotification(
           {
             ...s,
             pendingVoiceAction: null,
             serviceRequests: [nextReq, ...s.serviceRequests],
           },
+          {
+            type: "service_request_update",
+            categoryLabel: "My report",
+            statusLabel: "Open",
+            title: `${nextReq.category.replaceAll("_", " ")} • Open`,
+            body: nextReq.description,
+            street: `${nextReq.street}, ${nextReq.locality}`,
+          },
+        );
+        return log(
+          nextState,
           `Voice-confirmed report ${nextReq.id} created (${nextReq.assignedRiderId || "unassigned"}).`,
           "success",
         );
       }
       if (pending.kind === "complete_street") {
-        return log(
+        const nextState = pushSimNotification(
           {
             ...s,
             pendingVoiceAction: null,
@@ -384,17 +487,29 @@ export function reducer(s, a) {
                 : st,
             ),
           },
+          {
+            type: "waste_collection_completed",
+            categoryLabel: "Collected",
+            statusLabel: "Completed",
+            title: `Waste collected on ${pending.payload.streetName}`,
+            body: pending.payload.note || `Collection completed by ${s.assignedVehicleNumber || "rider"}.`,
+            street: pending.payload.streetName,
+          },
+        );
+        return log(
+          nextState,
           `Rider confirmed street collection: ${pending.payload.streetName}.`,
           "success",
         );
       }
       if (pending.kind === "report_route_issue") {
         const reason = pending.payload.reason || "Route blocked";
-        return log(
+        const nextState = pushSimNotification(
           {
             ...s,
             pendingVoiceAction: null,
             notice: true,
+            broadcastNotice: null,
             notifications: s.notifications + 1,
             routeIssueNotice: `Collection skipped on ${pending.payload.streetName}: ${reason}`,
             riderStreets: s.riderStreets.map((st) =>
@@ -403,12 +518,25 @@ export function reducer(s, a) {
                 : st,
             ),
           },
+          {
+            type: "waste_route_issue",
+            categoryLabel: "Route update",
+            statusLabel: "Reported",
+            title: `Route issue on ${pending.payload.streetName}`,
+            body: reason,
+            street: pending.payload.streetName,
+            reason,
+          },
+        );
+        return log(
+          nextState,
           `Rider logged route issue on ${pending.payload.streetName}: ${reason} (residents notified).`,
           "warn",
         );
       }
       if (pending.kind === "update_service_request") {
-        return log(
+        const statusHuman = pending.payload.status.replaceAll("_", " ");
+        const nextState = pushSimNotification(
           {
             ...s,
             pendingVoiceAction: null,
@@ -422,14 +550,28 @@ export function reducer(s, a) {
                 : req,
             ),
           },
+          {
+            type: "service_request_update",
+            categoryLabel: "My report",
+            statusLabel: statusHuman,
+            title: `Ticket ${pending.payload.requestId} • ${statusHuman}`,
+            body: pending.payload.note || `Marked as ${statusHuman} by rider.`,
+            street: s.homeAddress,
+            reason: pending.payload.note || "",
+          },
+        );
+        return log(
+          nextState,
           `Rider marked ${pending.payload.requestId} as ${pending.payload.status}.`,
           "success",
         );
       }
       return { ...s, pendingVoiceAction: null };
     }
-    case "update_request_status":
-      return log(
+    case "update_request_status": {
+      const target = s.serviceRequests.find((r) => r.id === a.requestId);
+      const statusHuman = String(a.status || "open").replaceAll("_", " ");
+      const nextState = pushSimNotification(
         {
           ...s,
           serviceRequests: s.serviceRequests.map((req) =>
@@ -442,9 +584,57 @@ export function reducer(s, a) {
               : req,
           ),
         },
-        `Request ${a.requestId} updated → ${a.status}.`,
-        "success",
+        {
+          type: "service_request_update",
+          categoryLabel: "My report",
+          statusLabel: statusHuman,
+          title: `Ticket ${a.requestId} • ${statusHuman}`,
+          body: a.note || target?.description || `Request status changed to ${statusHuman}.`,
+          street: target ? `${target.street}${target.locality ? `, ${target.locality}` : ""}` : s.homeAddress,
+          reason: a.note || "",
+        },
       );
+      return log(nextState, `Request ${a.requestId} updated → ${a.status}.`, "success");
+    }
+    case "send_dummy_broadcast": {
+      const title = String(a.title || "Public Holiday Collection Delay").trim();
+      const body = String(
+        a.body ||
+          "Today is a public holiday — collection for all matched households is rescheduled for 8:15 AM tomorrow.",
+      ).trim();
+      const nextState = pushSimNotification(
+        {
+          ...s,
+          notice: true,
+          routeIssueNotice: "",
+          broadcastNotice: { title, body },
+          notifications: s.notifications + 1,
+        },
+        {
+          type: "waste_admin_broadcast",
+          categoryLabel: "Broadcast",
+          statusLabel: "Delivered",
+          title,
+          body,
+          street: "All simulated residents",
+        },
+      );
+      return log(nextState, `Dummy broadcast sent: ${title}`, "warn");
+    }
+    case "remove_notification":
+      return {
+        ...s,
+        notificationHistory: (s.notificationHistory || []).filter((item) => item.id !== a.id),
+      };
+    case "clear_notifications":
+      return { ...s, notificationHistory: [] };
+    case "mark_notifications_read":
+      return {
+        ...s,
+        notificationHistory: (s.notificationHistory || []).map((item) =>
+          item.read ? item : { ...item, read: true },
+        ),
+      };
     case "notify":
       return notify(s);
     case "voice":
@@ -453,7 +643,7 @@ export function reducer(s, a) {
       return {
         ...s,
         [a.key]: false,
-        ...(a.key === "notice" ? { routeIssueNotice: "" } : {}),
+        ...(a.key === "notice" ? { routeIssueNotice: "", broadcastNotice: null } : {}),
       };
     case "setting":
       return log({ ...s, [a.key]: a.value }, `${a.key} changed to ${a.value}.`);
@@ -465,6 +655,7 @@ export function reducer(s, a) {
         calls: 0,
         notice: false,
         call: false,
+        broadcastNotice: null,
       };
     case "log":
       return log(s, a.msg, a.level);

@@ -34,13 +34,15 @@ export function useSimulation() {
         player.pause();
         if (state.spokenAlerts && "speechSynthesis" in window) {
           window.speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(
-            formatSpokenAlert(
-              distMeters,
-              state.assignedVehicleNumber || "KA-01-1234",
-              state.assignedZoneLabel,
-            ),
-          );
+          const spokenText = state.broadcastNotice
+            ? `${state.broadcastNotice.title}. ${state.broadcastNotice.body}`
+            : state.routeIssueNotice ||
+              formatSpokenAlert(
+                distMeters,
+                state.assignedVehicleNumber || "KA-01-1234",
+                state.assignedZoneLabel,
+              );
+          const utterance = new SpeechSynthesisUtterance(spokenText);
           utterance.lang = "en-IN";
           window.speechSynthesis.speak(utterance);
         }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -44,7 +44,71 @@ export default function ResidentAppPanel({ sim }) {
   const [addrInput, setAddrInput] = useState(() => s.homeAddress);
   const [dwellDismissedId, setDwellDismissedId] = useState(null);
   const [dwellReady, setDwellReady] = useState(false);
+  const [notifFilter, setNotifFilter] = useState("all");
+  const [detailNotif, setDetailNotif] = useState(null);
+  const detailDialogRef = useRef(null);
+  const clearNotifsDialogRef = useRef(null);
   const { toggle } = useTheme();
+
+  const notificationHistory = s.notificationHistory || [];
+  const unreadNotifs = notificationHistory.filter((n) => !n.read).length;
+
+  useEffect(() => {
+    const dialogs = [detailDialogRef.current, clearNotifsDialogRef.current].filter(Boolean);
+    if (!dialogs.length || "closedBy" in HTMLDialogElement.prototype) return;
+    const cleanups = dialogs.map((dlg) => {
+      const outside = (e) => {
+        const r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      const onDown = (e) => { pressedOutside = outside(e); };
+      const onUp = (e) => { if (pressedOutside && outside(e)) dlg.close(); };
+      dlg.addEventListener("pointerdown", onDown);
+      dlg.addEventListener("pointerup", onUp);
+      return () => {
+        dlg.removeEventListener("pointerdown", onDown);
+        dlg.removeEventListener("pointerup", onUp);
+      };
+    });
+    return () => cleanups.forEach((fn) => fn());
+  }, []);
+
+  function openNotificationsScreen() {
+    setScreen("notifications");
+    d({ type: "mark_notifications_read" });
+  }
+
+  function openNotifDetail(item) {
+    setDetailNotif(item);
+    requestAnimationFrame(() => {
+      if (detailDialogRef.current && !detailDialogRef.current.open) {
+        detailDialogRef.current.showModal();
+      }
+    });
+  }
+
+  const filteredNotifs = notificationHistory.filter((item) => {
+    if (notifFilter === "updates") {
+      return [
+        "waste_admin_broadcast",
+        "waste_collection_completed",
+        "waste_route_issue",
+        "service_request_update",
+      ].includes(item.type);
+    }
+    if (notifFilter === "alerts") {
+      return ["waste_collection_street_alert", "automated_call"].includes(item.type);
+    }
+    return true;
+  });
+
+  function formatSimNotifTime(iso) {
+    if (!iso) return "";
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return "";
+    return dt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
 
   const isRiderMode = s.phoneRole === "rider";
   const activeRiderId = s.assignedRiderId || s.zones[0].riderId;
@@ -297,6 +361,17 @@ export default function ResidentAppPanel({ sim }) {
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
+                          className="phone-notif-btn"
+                          aria-label={unreadNotifs > 0 ? `Notifications, ${unreadNotifs} unread` : "Notifications"}
+                          onClick={openNotificationsScreen}
+                        >
+                          <Bell size={14} aria-hidden="true" />
+                          {unreadNotifs > 0 && (
+                            <span className="phone-notif-badge">{unreadNotifs > 99 ? "99+" : unreadNotifs}</span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
                           className="ai-chip"
                           aria-label="Talk to TrashBuddy"
                           onClick={() => setScreen("ai")}
@@ -374,26 +449,48 @@ export default function ResidentAppPanel({ sim }) {
                           <strong>My reports</strong>
                           <small>{s.serviceRequests.length} submitted</small>
                         </button>
+                        <button onClick={openNotificationsScreen}>
+                          <Bell size={21} />
+                          <strong>Notifications</strong>
+                          <small>{notificationHistory.length} updates</small>
+                        </button>
                       </div>
                     </div>
                   </>
                 )
               ) : (
                 <div className="phone-section">
-                  <button className="back" onClick={() => setScreen("home")}>
-                    <ArrowLeft size={16} />{" "}
-                    {screen === "location"
-                      ? "Update Location"
-                      : screen === "tracking"
-                        ? "Live Tracking"
-                        : screen === "ai"
-                          ? isRiderMode
-                            ? "Rider Voice AI"
-                            : "Talk to TrashBuddy"
-                          : screen === "reports"
-                            ? "My reports"
-                            : "Pending Requests"}
-                  </button>
+                  <div className="sim-notif-toolbar">
+                    <button className="back" onClick={() => setScreen("home")}>
+                      <ArrowLeft size={16} />{" "}
+                      {screen === "location"
+                        ? "Update Location"
+                        : screen === "tracking"
+                          ? "Live Tracking"
+                          : screen === "ai"
+                            ? isRiderMode
+                              ? "Rider Voice AI"
+                              : "Talk to TrashBuddy"
+                            : screen === "notifications"
+                              ? "Notifications & status"
+                              : screen === "reports"
+                                ? "My reports"
+                                : "Pending Requests"}
+                    </button>
+                    {screen === "notifications" && notificationHistory.length > 0 && (
+                      <button
+                        type="button"
+                        className="ai-chip"
+                        onClick={() => {
+                          if (clearNotifsDialogRef.current && !clearNotifsDialogRef.current.open) {
+                            clearNotifsDialogRef.current.showModal();
+                          }
+                        }}
+                      >
+                        Clear all
+                      </button>
+                    )}
+                  </div>
 
                   {screen === "location" ? (
                     <>
@@ -478,6 +575,109 @@ export default function ResidentAppPanel({ sim }) {
                     </>
                   ) : screen === "ai" ? (
                     <PhoneAiAssistant sim={sim} role={s.phoneRole} />
+                  ) : screen === "notifications" ? (
+                    <>
+                      <div className="sim-notif-status">
+                        <span className="small-label">TODAY&apos;S SERVICE STATUS</span>
+                        <strong>
+                          {!s.assignedRiderId
+                            ? "No vehicle assigned yet"
+                            : s.arrived
+                              ? "Collected / vehicle arrived today"
+                              : s.online
+                                ? `Vehicle active nearby · ${Math.round(sim.distance)} m (${sim.eta})`
+                                : "Scheduled · 8:15 AM – 8:35 AM"}
+                        </strong>
+                        {s.assignedRiderId && (
+                          <small>
+                            Assigned: {s.assignedVehicleNumber || "KA-01-1234"} • {s.assignedRiderName || "Assigned Rider"}
+                          </small>
+                        )}
+                        <div className="ai-confirm-actions">
+                          <button
+                            type="button"
+                            className="button"
+                            onClick={() => setScreen("reports")}
+                          >
+                            My reports ({s.serviceRequests.length})
+                          </button>
+                          <button
+                            type="button"
+                            className="button primary"
+                            onClick={() => d({ type: "send_dummy_broadcast" })}
+                          >
+                            Simulate broadcast
+                          </button>
+                        </div>
+                      </div>
+                      <div
+                        className="sim-notif-tabs"
+                        role="tablist"
+                        aria-label="Filter simulated notifications"
+                        onKeyDown={(e) => {
+                          const tabs = ["all", "updates", "alerts"];
+                          const cur = tabs.indexOf(notifFilter);
+                          if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                            e.preventDefault();
+                            const nxt = e.key === "ArrowRight" ? (cur + 1) % tabs.length : (cur - 1 + tabs.length) % tabs.length;
+                            setNotifFilter(tabs[nxt]);
+                            e.currentTarget.querySelectorAll('[role="tab"]')[nxt]?.focus();
+                          }
+                        }}
+                      >
+                        {[
+                          ["all", "All"],
+                          ["updates", "Updates & Broadcasts"],
+                          ["alerts", "Vehicle Alerts"],
+                        ].map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            aria-selected={notifFilter === id}
+                            tabIndex={notifFilter === id ? 0 : -1}
+                            onClick={() => setNotifFilter(id)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {filteredNotifs.length === 0 ? (
+                        <div className="phone-list-item column">
+                          <strong>No notifications yet</strong>
+                          <p>Use Simulate broadcast, Truck Controls, or Force Notification to add live dummy alerts.</p>
+                        </div>
+                      ) : (
+                        <div className="phone-list">
+                          {filteredNotifs.map((n) => (
+                            <div className="phone-list-item sim-notif-card" key={n.id}>
+                              <button
+                                type="button"
+                                className="sim-notif-main"
+                                onClick={() => openNotifDetail(n)}
+                              >
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  <span className="sim-chip on">{n.categoryLabel}</span>
+                                  <span className="sim-chip">{n.statusLabel}</span>
+                                  {n.createdAt && <small>{formatSimNotifTime(n.createdAt)}</small>}
+                                </div>
+                                <strong>{n.title}</strong>
+                                {n.body && <p>{n.body}</p>}
+                                {n.street && <small>📍 {n.street}</small>}
+                              </button>
+                              <button
+                                type="button"
+                                className="sim-notif-remove"
+                                aria-label={`Remove notification: ${n.title}`}
+                                onClick={() => d({ type: "remove_notification", id: n.id })}
+                              >
+                                <X size={13} aria-hidden="true" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
                   ) : (
                     <div className="phone-list">
                       {(isRiderMode ? riderRequests : s.serviceRequests).map((req) => (
@@ -591,16 +791,20 @@ export default function ResidentAppPanel({ sim }) {
                   <strong>
                     {s.call
                       ? "Voice Call (Simulated)"
-                      : s.routeIssueNotice
-                        ? "Collection Route Update"
-                        : "Waste Truck Nearby!"}
+                      : s.broadcastNotice
+                        ? s.broadcastNotice.title
+                        : s.routeIssueNotice
+                          ? "Collection Route Update"
+                          : "Waste Truck Nearby!"}
                   </strong>
                   <p>
-                    {s.routeIssueNotice
-                      ? s.routeIssueNotice
-                      : s.call || s.spokenAlerts
-                        ? spokenPreview
-                        : "The collection truck is approaching your location."}
+                    {s.broadcastNotice
+                      ? s.broadcastNotice.body
+                      : s.routeIssueNotice
+                        ? s.routeIssueNotice
+                        : s.call || s.spokenAlerts
+                          ? spokenPreview
+                          : "The collection truck is approaching your location."}
                   </p>
                 </div>
                 <button
@@ -620,6 +824,70 @@ export default function ResidentAppPanel({ sim }) {
       <p className="phone-footnote">
         A smarter citizen. A cleaner neighbourhood.
       </p>
+      <dialog
+        ref={detailDialogRef}
+        className="sim-dialog"
+        closedby="any"
+        aria-labelledby="simNotifDetailTitle"
+      >
+        <form method="dialog">
+          <div className="flex gap-2">
+            <span className="sim-chip on">{detailNotif?.categoryLabel || "Update"}</span>
+            <span className="sim-chip">{detailNotif?.statusLabel || "Delivered"}</span>
+          </div>
+          <h1 id="simNotifDetailTitle">{detailNotif?.title || "Notification"}</h1>
+          {detailNotif?.street && <small>Location: {detailNotif.street}</small>}
+          <p>{detailNotif?.body || "No additional details."}</p>
+          {detailNotif?.reason && detailNotif.reason !== detailNotif.body && (
+            <p>Note: {detailNotif.reason}</p>
+          )}
+          <div className="sim-dialog-actions">
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                const target = detailNotif;
+                detailDialogRef.current?.close();
+                if (target) d({ type: "remove_notification", id: target.id });
+              }}
+            >
+              Remove
+            </button>
+            <button type="submit" className="button primary">
+              Close
+            </button>
+          </div>
+        </form>
+      </dialog>
+      <dialog
+        ref={clearNotifsDialogRef}
+        className="sim-dialog"
+        closedby="any"
+        aria-labelledby="simClearNotifsTitle"
+        aria-describedby="simClearNotifsDesc"
+      >
+        <form method="dialog">
+          <h1 id="simClearNotifsTitle">Clear all notifications?</h1>
+          <p id="simClearNotifsDesc">
+            Removes all current dummy notifications from the simulated resident inbox. New alerts will still appear here.
+          </p>
+          <div className="sim-dialog-actions">
+            <button type="submit" className="button" autoFocus>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="button primary"
+              onClick={() => {
+                clearNotifsDialogRef.current?.close();
+                d({ type: "clear_notifications" });
+              }}
+            >
+              Clear all
+            </button>
+          </div>
+        </form>
+      </dialog>
     </section>
   );
 }

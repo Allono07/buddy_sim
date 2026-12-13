@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Sparkles, CheckCircle2, Mic, MicOff, Send } from "lucide-react";
+import { Sparkles, CheckCircle2, Mic, MicOff, Send, Bell } from "lucide-react";
 import { Card } from "./DashboardPanels";
 import FormattedAiText from "./FormattedAiText";
 import {
@@ -165,7 +165,23 @@ export default function AdminAiPanel({ sim }) {
 
       <Card
         title="Service Requests Desk"
-        sub="Live requests from Resident AI or Voice"
+        sub="Live requests & dummy broadcasts to Resident phone"
+        actions={
+          <button
+            type="button"
+            className="ai-chip"
+            onClick={() =>
+              d({
+                type: "send_dummy_broadcast",
+                title: "Public Holiday Collection Delay",
+                body: "Simulated admin push: No pickup today due to holiday; collection resumes tomorrow 8:15 AM.",
+              })
+            }
+          >
+            <Bell size={12} style={{ display: "inline", marginRight: 4 }} />
+            Send Dummy Broadcast
+          </button>
+        }
       >
         <div className="phone-list">
           {s.serviceRequests.map((req) => (
